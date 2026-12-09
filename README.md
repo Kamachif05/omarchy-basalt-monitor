@@ -48,11 +48,20 @@ omarchy bar set io.github.kamachif05.basalt icon 󰒋            # bar glyph (an
 
 Basalt listens on loopback only, so from another machine the metrics are
 fetched with `ssh <host> curl …`. Set the SSH target to e.g. `user@server`
-and make sure passwordless SSH works for it:
+and make sure passwordless SSH works for it.
+
+The widget runs ssh with `BatchMode=yes`: it never asks for a password and
+stores nothing but the host address. Without key authentication the fetch
+simply fails and the widget shows “unreachable”. To set the keys up once:
 
 ```sh
-ssh user@server 'curl -s http://127.0.0.1:8080/health'
+ssh-keygen -t ed25519          # skip if you already have ~/.ssh/id_ed25519
+ssh-copy-id user@server        # asks for the password exactly once
+ssh user@server 'curl -s http://127.0.0.1:8080/health'   # must print JSON
 ```
+
+The first connection also accepts the server's host key automatically
+(`StrictHostKeyChecking=accept-new`), so no yes/no prompt ever appears.
 
 Over SSH, raise the refresh interval (for example `refreshSec 3`) to keep
 the round-trips light.
