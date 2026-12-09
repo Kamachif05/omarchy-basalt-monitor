@@ -32,6 +32,17 @@ BarWidget {
     return g !== "" ? g : "\u{F09D1}"
   }
 
+  // A metrics dump is tens of kilobytes; this is the hard ceiling. The fetch
+  // pipes curl through `head -c <cap>`, so the stream can never buffer more
+  // than this, on the local and the SSH path alike. A truncated body fails
+  // to parse and reads as unreachable, which is the point.
+  readonly property int maxMetricsBytes: 1048576
+
+  // The SSH target is the user's own setting, but it travels as ssh's
+  // destination: keep it to host-shaped characters so it can never look like
+  // something else, and pass it after `--` so option parsing ends there too.
+  readonly property bool sshTargetValid: /^[A-Za-z0-9@._:\-\[\]]+$/.test(root.host)
+
   // ----------------------------------------------------------- server data
 
   property var metrics: ({})
@@ -52,14 +63,21 @@ BarWidget {
   }
 
   function refresh() {
+    // An SSH target that is not host-shaped is not run at all: the widget
+    // reads as unreachable until the setting is fixed.
+    if (root.host !== "" && !root.sshTargetValid) {
+      root.reachable = false
+      return
+    }
     if (fetchProc.running) refreshPending = true
     else fetchProc.running = true
   }
 
   function ingest(text) {
     var body = String(text || "").trim()
-    // A metrics dump is tens of kilobytes; anything else is not for us.
-    if (body.length === 0 || body.length > 8 * 1024 * 1024 || body.charAt(0) !== "{") {
+    // head -c already capped the stream at maxMetricsBytes; this is a
+    // second line of defence for anything odd that still arrives.
+    if (body.length === 0 || body.length > root.maxMetricsBytes || body.charAt(0) !== "{") {
       root.reachable = false
       return
     }
@@ -128,11 +146,15 @@ BarWidget {
 
   Process {
     id: fetchProc
+    // The port is rounded and range-checked above, so it is a plain number
+    // inside these strings; the host is a validated argv entry after `--`.
     command: root.host !== ""
-      ? ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
-         "-o", "StrictHostKeyChecking=accept-new", root.host,
-         "curl -s -m 8 http://127.0.0.1:" + root.port + "/metrics"]
-      : ["curl", "-s", "-m", "3", "http://127.0.0.1:" + root.port + "/metrics"]
+      ? (root.sshTargetValid
+        ? ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+           "-o", "StrictHostKeyChecking=accept-new", "--", root.host,
+           "curl -s -m 8 http://127.0.0.1:" + root.port + "/metrics | head -c " + root.maxMetricsBytes]
+        : ["true"])
+      : ["sh", "-c", "curl -s -m 3 http://127.0.0.1:" + root.port + "/metrics | head -c " + root.maxMetricsBytes]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.ingest(text)
