@@ -53,6 +53,56 @@ BarWidget {
 
   function close() { popupOpen = false }
   function openPopup() { popupOpen = true }
+  function openSettings() { popupOpen = true; settingsOpen = true }
+
+  // ------------------------------------------------------------- settings
+
+  property bool settingsOpen: false
+  property string settingsError: ""
+
+  onSettingsOpenChanged: {
+    if (settingsOpen) {
+      settingsError = ""
+      hostField.text = root.host
+      portField.text = String(setting("port", 8080))
+      refreshField.text = String(setting("refreshSec", 5))
+    }
+  }
+
+  // Writes through the scoped shell API the bar hands every widget; the
+  // entry is replaced wholesale, so every other inline key is carried over.
+  function saveSettings() {
+    var h = String(hostField.text || "").trim()
+    var p = Math.round(Number(portField.text))
+    var r = Math.round(Number(refreshField.text))
+    if (h !== "" && !/^[A-Za-z0-9@._:\-\[\]]+$/.test(h)) {
+      settingsError = strings.t("error.host")
+      return
+    }
+    if (!(p >= 1 && p <= 65535)) {
+      settingsError = strings.t("error.port")
+      return
+    }
+    if (!(r >= 1 && r <= 60)) {
+      settingsError = strings.t("error.refresh")
+      return
+    }
+    var next = ({})
+    for (var k in settings) {
+      if (k !== "host" && k !== "port" && k !== "refreshSec") next[k] = settings[k]
+    }
+    next.host = h
+    next.port = p
+    next.refreshSec = r
+    var api = bar && bar.shell && typeof bar.shell.updateEntryInline === "function" ? bar.shell : null
+    if (!api) {
+      settingsError = strings.t("error.save")
+      return
+    }
+    api.updateEntryInline(moduleName, next)
+    settingsOpen = false
+    refresh()
+  }
 
   ShellIpc {
     target: "io.github.kamachif05.basalt"
@@ -60,6 +110,7 @@ BarWidget {
     function refresh(): void { root.broadcast("refresh") }
     function open(): void { root.broadcast("openPopup") }
     function close(): void { root.broadcast("close") }
+    function settings(): void { root.broadcast("openSettings") }
   }
 
   function refresh() {
@@ -360,11 +411,13 @@ BarWidget {
       width: parent.width
       spacing: Style.space(6)
 
-      // header: model, version, state
+      // header: model, version, state, gear
       Row {
         id: headerRow
+        width: parent.width
         spacing: Style.space(8)
         Text {
+          id: modelText
           textFormat: Text.PlainText
           text: String(root.engine.model || "Basalt")
           color: Commons.Color.popups.text
@@ -374,6 +427,7 @@ BarWidget {
           anchors.verticalCenter: parent.verticalCenter
         }
         Text {
+          id: versionText
           visible: String(root.engine.version || "") !== ""
           textFormat: Text.PlainText
           text: "v" + String(root.engine.version || "")
@@ -383,6 +437,7 @@ BarWidget {
           anchors.verticalCenter: parent.verticalCenter
         }
         Text {
+          id: stateText
           textFormat: Text.PlainText
           text: root.reachable ? root.serverState : strings.t("value.offline")
           color: !root.reachable ? Commons.Color.urgent
@@ -391,6 +446,25 @@ BarWidget {
           font.pixelSize: Style.font.caption
           font.bold: true
           anchors.verticalCenter: parent.verticalCenter
+        }
+        Item {
+          width: Math.max(0, headerRow.width - modelText.implicitWidth
+            - (versionText.visible ? versionText.implicitWidth : 0)
+            - stateText.implicitWidth - 3 * headerRow.spacing - Style.space(20))
+          height: 1
+        }
+        Text {
+          textFormat: Text.PlainText
+          text: "\u{F013}"
+          color: Qt.alpha(Commons.Color.popups.text, root.settingsOpen ? 0.9 : 0.45)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+          anchors.verticalCenter: parent.verticalCenter
+          MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.settingsOpen = !root.settingsOpen
+          }
         }
       }
 
@@ -520,6 +594,80 @@ BarWidget {
         visible: root.reachable
         label: strings.t("label.uptime")
         value: root.uptimeText()
+      }
+
+      // offline: point at the settings
+      Text {
+        visible: !root.reachable && !root.settingsOpen
+        textFormat: Text.PlainText
+        text: strings.t("hint.offline")
+        color: Commons.Color.accent
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+        font.underline: offlineHint.hot
+        wrapMode: Text.WordWrap
+        width: parent.width
+        MouseArea {
+          id: offlineHint
+          anchors.fill: parent
+          hoverEnabled: true
+          property bool hot: false
+          cursorShape: Qt.PointingHandCursor
+          onEntered: offlineHint.hot = true
+          onExited: offlineHint.hot = false
+          onClicked: root.settingsOpen = true
+        }
+      }
+
+      // settings
+      Item { width: 1; height: Style.space(2); visible: root.settingsOpen }
+      SectionTitle { label: strings.t("section.settings"); visible: root.settingsOpen }
+      TextField {
+        id: hostField
+        visible: root.settingsOpen
+        width: parent.width
+        placeholderText: strings.t("placeholder.host")
+        onAccepted: root.saveSettings()
+      }
+      Row {
+        visible: root.settingsOpen
+        width: parent.width
+        spacing: Style.space(8)
+        Column {
+          width: (parent.width - parent.spacing) / 2
+          spacing: Style.space(3)
+          SectionTitle { label: strings.t("label.port") }
+          TextField {
+            id: portField
+            width: parent.width
+            onAccepted: root.saveSettings()
+          }
+        }
+        Column {
+          width: (parent.width - parent.spacing) / 2
+          spacing: Style.space(3)
+          SectionTitle { label: strings.t("label.refresh") }
+          TextField {
+            id: refreshField
+            width: parent.width
+            onAccepted: root.saveSettings()
+          }
+        }
+      }
+      Button {
+        visible: root.settingsOpen
+        text: strings.t("action.save")
+        onClicked: root.saveSettings()
+      }
+      Text {
+        visible: root.settingsOpen && root.settingsError !== ""
+        textFormat: Text.PlainText
+        text: root.settingsError
+        color: Commons.Color.urgent
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+        wrapMode: Text.WordWrap
+        width: parent.width
       }
     }
   }

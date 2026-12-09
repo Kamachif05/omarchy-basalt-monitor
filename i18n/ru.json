@@ -28,5 +28,16 @@
   "label.ttft": "Первый токен",
   "label.requests": "Обслужено запросов",
   "label.written": "Записано токенов",
-  "label.uptime": "Аптайм"
+  "label.uptime": "Аптайм",
+  "section.settings": "НАСТРОЙКИ",
+  "label.host": "Сервер (SSH)",
+  "label.port": "Порт",
+  "label.refresh": "Обновление, сек",
+  "placeholder.host": "user@host — пусто: этот компьютер",
+  "action.save": "Сохранить",
+  "hint.offline": "Basalt не найден — открыть настройки?",
+  "error.host": "Недопустимые символы в адресе сервера",
+  "error.port": "Порт должен быть 1–65535",
+  "error.refresh": "Интервал обновления — от 1 до 60 секунд",
+  "error.save": "Не удалось сохранить. Выполните: omarchy bar set io.github.kamachif05.basalt host user@host"
 }

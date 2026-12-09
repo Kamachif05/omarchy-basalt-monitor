@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "id": "io.github.kamachif05.basalt",
   "name": "Basalt Monitor",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "kamachif05",
   "license": "MIT",
   "description": "Basalt LLM server monitor in the bar: decode speed, GPU and VRAM, queue, and request totals. Reads /metrics over HTTP locally or over SSH on a remote machine.",

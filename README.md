@@ -31,7 +31,11 @@ are shipped; other languages fall back to English).
 
 ## Configure
 
-Settings live on the bar's widget entry:
+Click the widget, then the gear in the card's header: the card grows a
+**Settings** form (server address, port, refresh interval) with a Save
+button. When the server is not reachable the card offers to open it for
+you. Everything can also be set from a terminal — settings live on the
+bar's widget entry:
 
 ```sh
 omarchy bar set io.github.kamachif05.basalt host user@server   # SSH target (empty = this machine)

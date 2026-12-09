@@ -28,5 +28,16 @@
   "label.ttft": "First token",
   "label.requests": "Requests served",
   "label.written": "Tokens written",
-  "label.uptime": "Uptime"
+  "label.uptime": "Uptime",
+  "section.settings": "SETTINGS",
+  "label.host": "Server (SSH)",
+  "label.port": "Port",
+  "label.refresh": "Refresh, sec",
+  "placeholder.host": "user@host — empty: this machine",
+  "action.save": "Save",
+  "hint.offline": "Basalt was not found — open settings?",
+  "error.host": "The server address contains invalid characters",
+  "error.port": "The port must be 1–65535",
+  "error.refresh": "The refresh interval must be 1–60 seconds",
+  "error.save": "Could not save. Run: omarchy bar set io.github.kamachif05.basalt host user@host"
 }
