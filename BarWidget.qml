@@ -66,6 +66,11 @@ BarWidget {
       hostField.text = root.host
       portField.text = String(setting("port", 8080))
       refreshField.text = String(setting("refreshSec", 5))
+      // The panel primes keyboard focus on open; hand it to the first field
+      // so typing can start right after the gear click.
+      Qt.callLater(function() {
+        if (root.settingsOpen) hostField.forceActiveFocus()
+      })
     }
   }
 
@@ -397,7 +402,10 @@ BarWidget {
     }
   }
 
-  PopupCard {
+  // KeyboardPanel, not PopupCard: an xdg-popup never gets keyboard focus on
+  // its own, so the settings form could not be typed into. The panel primes
+  // focus at map time and dismisses on outside clicks like the card did.
+  KeyboardPanel {
     id: popup
     anchorItem: root
     bar: root.bar
