@@ -15,7 +15,7 @@ you can reach passwordlessly.
 ## Install
 
 ```sh
-omarchy plugin add https://github.com/kamachif05/omarchy-basalt-monitor.git --enable
+omarchy plugin add https://github.com/Kamachif05/omarchy-basalt-monitor.git --enable
 ```
 
 ## Usage
