@@ -1,0 +1,72 @@
+# Basalt Monitor
+
+An Omarchy bar widget for the Basalt LLM server:
+the decode speed in the bar while a request is generating, dimmed while idle,
+and a details card on click with live sparklines — decode speed and GPU load
+over the last 60 seconds — plus the model, GPU load/VRAM/temperature/power,
+the expert cache, the queue, the last request, and lifetime totals.
+
+The widget speaks to Basalt's `/metrics` endpoint, either over plain HTTP on
+this machine or through SSH on a remote one, so the server can live anywhere
+you can reach passwordlessly.
+
+![preview](preview.png)
+
+## Install
+
+```sh
+omarchy plugin add https://github.com/kamachif05/omarchy-basalt-monitor.git --enable
+```
+
+## Usage
+
+- **Left click** opens or closes the details card.
+- **Right click** re-polls the server immediately.
+- The bar shows the brain glyph dimmed while the server is idle, and the
+  current decode speed in the urgent colour while a request is generating.
+  When the server is unreachable the glyph stays dimmed.
+
+The card and the bar labels follow the system language (English and Russian
+are shipped; other languages fall back to English).
+
+## Configure
+
+Settings live on the bar's widget entry:
+
+```sh
+omarchy bar set io.github.kamachif05.basalt host user@server   # SSH target (empty = this machine)
+omarchy bar set io.github.kamachif05.basalt port 8080          # Basalt port
+omarchy bar set io.github.kamachif05.basalt refreshSec 1       # poll interval, 1-60 s
+omarchy bar set io.github.kamachif05.basalt icon 󰒋            # bar glyph (any Nerd Font glyph)
+```
+
+### Remote server over SSH
+
+Basalt listens on loopback only, so from another machine the metrics are
+fetched with `ssh <host> curl …`. Set the SSH target to e.g. `user@server`
+and make sure passwordless SSH works for it:
+
+```sh
+ssh user@server 'curl -s http://127.0.0.1:8080/health'
+```
+
+Over SSH, raise the refresh interval (for example `refreshSec 3`) to keep
+the round-trips light.
+
+## Dependencies
+
+- `curl` — fetches the metrics over plain HTTP.
+- `ssh` (OpenSSH client) — only when an SSH target is configured.
+
+No other external dependencies; the widget only reads the JSON Basalt
+already serves. It runs no background services and writes nothing to disk.
+
+## Remove
+
+```sh
+omarchy plugin remove io.github.kamachif05.basalt
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).

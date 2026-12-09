@@ -1,0 +1,65 @@
+{
+  "$schema": "https://raw.githubusercontent.com/omarchy/omarchy/main/schemas/plugin.json",
+  "schemaVersion": 1,
+  "id": "io.github.kamachif05.basalt",
+  "name": "Basalt Monitor",
+  "version": "1.0.0",
+  "author": "kamachif05",
+  "license": "MIT",
+  "description": "Basalt LLM server monitor in the bar: decode speed, GPU and VRAM, queue, and request totals. Reads /metrics over HTTP locally or over SSH on a remote machine.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Basalt Monitor",
+    "description": "Live Basalt status in the bar: the decode speed while a request runs, dimmed while idle. Left click opens a card with the model, GPU and VRAM, the expert cache, the queue, the last request, and lifetime totals. The server can live on this machine (plain HTTP to 127.0.0.1) or on a remote one reachable over SSH.",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "host": "",
+      "port": 8080,
+      "refreshSec": 1,
+      "icon": "\udb82\uddd1"
+    },
+    "schema": [
+      {
+        "key": "host",
+        "type": "string",
+        "label": "SSH target",
+        "defaultValue": "",
+        "description": "Where Basalt runs. Empty means this machine (plain HTTP to 127.0.0.1). Any other value is an SSH target ('user@server'); the widget then fetches the metrics with ssh + curl, so passwordless SSH must work for it."
+      },
+      {
+        "key": "port",
+        "type": "integer",
+        "label": "Port",
+        "min": 1,
+        "max": 65535,
+        "step": 1,
+        "defaultValue": 8080,
+        "description": "Port Basalt listens on (1-65535)."
+      },
+      {
+        "key": "refreshSec",
+        "type": "integer",
+        "label": "Refresh interval (seconds)",
+        "min": 1,
+        "max": 60,
+        "step": 1,
+        "defaultValue": 1,
+        "description": "How often the metrics are polled (1-60 seconds; the server keeps a one-second history either way). Over SSH a larger value keeps the round-trips light."
+      },
+      {
+        "key": "icon",
+        "type": "string",
+        "label": "Icon glyph",
+        "defaultValue": "\udb82\uddd1",
+        "description": "A Nerd Font glyph shown in the bar (default: the brain)."
+      }
+    ]
+  }
+}

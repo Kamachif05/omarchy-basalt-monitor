@@ -1,0 +1,499 @@
+import QtQuick
+import Quickshell.Io
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+
+// Basalt LLM server monitor: the decode speed in the bar while a request
+// runs, dimmed while idle, with a details card on click. The metrics come
+// from Basalt's /metrics endpoint, either over plain HTTP on this machine
+// or through SSH on a remote one ("ssh <host> curl …"), so the server can
+// live anywhere the machine can reach passwordlessly.
+BarWidget {
+  id: root
+  moduleName: "io.github.kamachif05.basalt"
+
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  // ------------------------------------------------------------- settings
+
+  readonly property string host: String(setting("host", "")).trim()
+  readonly property int port: {
+    var p = Math.round(Number(setting("port", 8080)))
+    return p >= 1 && p <= 65535 ? p : 8080
+  }
+  readonly property int refreshMs: {
+    var s = Math.round(Number(setting("refreshSec", 5)))
+    if (!(s >= 1 && s <= 60)) s = 5
+    return s * 1000
+  }
+  readonly property string iconText: {
+    var g = String(setting("icon", "")).trim()
+    return g !== "" ? g : "\u{F09D1}"
+  }
+
+  // ----------------------------------------------------------- server data
+
+  property var metrics: ({})
+  property bool reachable: false
+  property bool popupOpen: false
+  property bool refreshPending: false
+  property real lastOkAt: 0
+
+  function close() { popupOpen = false }
+  function openPopup() { popupOpen = true }
+
+  ShellIpc {
+    target: "io.github.kamachif05.basalt"
+
+    function refresh(): void { root.broadcast("refresh") }
+    function open(): void { root.broadcast("openPopup") }
+    function close(): void { root.broadcast("close") }
+  }
+
+  function refresh() {
+    if (fetchProc.running) refreshPending = true
+    else fetchProc.running = true
+  }
+
+  function ingest(text) {
+    var body = String(text || "").trim()
+    // A metrics dump is tens of kilobytes; anything else is not for us.
+    if (body.length === 0 || body.length > 8 * 1024 * 1024 || body.charAt(0) !== "{") {
+      root.reachable = false
+      return
+    }
+    try {
+      var obj = JSON.parse(body)
+      if (obj && obj.live && obj.engine) {
+        root.metrics = obj
+        root.reachable = true
+        root.lastOkAt = Date.now()
+      } else {
+        root.reachable = false
+      }
+    } catch (e) {
+      root.reachable = false
+    }
+  }
+
+  readonly property var live: (metrics && metrics.live) ? metrics.live : ({})
+  readonly property var engine: (metrics && metrics.engine) ? metrics.engine : ({})
+  readonly property var hardware: (metrics && metrics.hardware) ? metrics.hardware : ({})
+  readonly property var totals: (metrics && metrics.totals) ? metrics.totals : ({})
+  readonly property var history: (metrics && metrics.history) ? metrics.history : ({})
+  readonly property var gpuList: (hardware.gpus instanceof Array) ? hardware.gpus : []
+  readonly property var gpu: gpuList.length > 0 ? gpuList[0] : null
+  readonly property var recent: (metrics.requests instanceof Array) ? metrics.requests : []
+  readonly property var lastRequest: recent.length > 0 ? recent[0] : null
+
+  // The last 60 seconds, one sample per second, as the dashboard charts them.
+  readonly property var speedHistory: (history.tok_s instanceof Array) ? history.tok_s : []
+  readonly property var gpuUtilHistory: {
+    var g = (history.gpus instanceof Array && history.gpus.length > 0) ? history.gpus[0] : null
+    return (g && g.util instanceof Array) ? g.util : []
+  }
+
+  readonly property string serverState: String(live.state || "idle")
+  readonly property bool busy: root.reachable && root.serverState !== "idle"
+  readonly property real liveTokS: Number(live.tok_s) > 0 ? Number(live.tok_s) : 0
+  readonly property int queued: Number(live.queued) || 0
+
+  // ------------------------------------------------------------- formatting
+
+  function fmt(value, decimals) {
+    var n = Number(value)
+    if (!isFinite(n)) return "—"
+    return Commons.I18n.formatNumber(n, decimals === undefined ? 0 : decimals)
+  }
+
+  function gib(bytes) {
+    var n = Number(bytes)
+    if (!isFinite(n) || n <= 0) return "—"
+    return Commons.I18n.formatNumber(n / 1073741824, 1)
+  }
+
+  function uptimeText() {
+    var since = Number(totals.since)
+    if (!since || !isFinite(since)) return "—"
+    var secs = Math.max(0, Math.round(Date.now() / 1000 - since))
+    var h = Math.floor(secs / 3600)
+    var m = Math.floor((secs % 3600) / 60)
+    if (h > 0) return strings.t("value.hours").arg(root.fmt(h)).arg(root.fmt(m))
+    if (m > 0) return root.fmt(m) + " min"
+    return root.fmt(secs) + " s"
+  }
+
+  // --------------------------------------------------------------- fetching
+
+  Process {
+    id: fetchProc
+    command: root.host !== ""
+      ? ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+         "-o", "StrictHostKeyChecking=accept-new", root.host,
+         "curl -s -m 8 http://127.0.0.1:" + root.port + "/metrics"]
+      : ["curl", "-s", "-m", "3", "http://127.0.0.1:" + root.port + "/metrics"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.ingest(text)
+    }
+    onExited: function(exitCode) {
+      if (root.refreshPending) {
+        root.refreshPending = false
+        Qt.callLater(root.refresh)
+      }
+    }
+  }
+
+  Timer {
+    interval: root.refreshMs
+    running: true
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: root.refresh()
+  }
+
+  // ------------------------------------------------------------------- bar
+
+  readonly property string barText: {
+    if (!root.reachable) return root.iconText
+    if (root.busy && root.liveTokS > 0) {
+      return root.iconText + "  " + Commons.I18n.formatNumber(Math.round(root.liveTokS))
+    }
+    return root.iconText
+  }
+
+  readonly property string tooltipText: {
+    if (!root.reachable) return strings.t("tooltip.offline")
+    var model = String(engine.model || "")
+    if (root.busy) {
+      return strings.t("tooltip.busy").arg(model)
+        .arg(Commons.I18n.formatNumber(Math.round(root.liveTokS)))
+    }
+    return strings.t("tooltip.idle").arg(model)
+  }
+
+  implicitWidth: button.implicitWidth
+  implicitHeight: button.implicitHeight
+
+  WidgetButton {
+    id: button
+    anchors.fill: parent
+    bar: root.bar
+    text: root.barText
+    active: root.busy
+    dimmed: !root.reachable
+    tooltipText: root.tooltipText
+    onPressed: function(mouseButton) {
+      if (mouseButton === Qt.RightButton) root.refresh()
+      else root.popupOpen = !root.popupOpen
+    }
+  }
+
+  // ---------------------------------------------------------- popup pieces
+
+  component SectionTitle: Text {
+    property string label: ""
+    textFormat: Text.PlainText
+    text: label
+    color: Qt.alpha(Commons.Color.popups.text, 0.55)
+    font.family: Style.font.family
+    font.pixelSize: Style.font.caption
+    font.bold: true
+  }
+
+  component KV: Row {
+    property string label: ""
+    property string value: ""
+    spacing: Style.space(8)
+    Text {
+      textFormat: Text.PlainText
+      text: parent.label
+      color: Qt.alpha(Commons.Color.popups.text, 0.65)
+      font.family: Style.font.family
+      font.pixelSize: Style.font.body
+      width: Style.space(160)
+    }
+    Text {
+      textFormat: Text.PlainText
+      text: parent.value
+      color: Commons.Color.popups.text
+      font.family: Style.font.family
+      font.pixelSize: Style.font.body
+    }
+  }
+
+  component Sparkline: Canvas {
+    property var values: []
+    property real fixedMax: 0
+    property color lineColor: Commons.Color.accent
+
+    onValuesChanged: requestPaint()
+    onWidthChanged: requestPaint()
+    onHeightChanged: requestPaint()
+    onFixedMaxChanged: requestPaint()
+
+    onPaint: {
+      var ctx = getContext("2d")
+      ctx.reset()
+      var vals = values
+      if (!vals || vals.length === 0) return
+      var w = width
+      var h = height
+      var max = fixedMax
+      if (max <= 0) {
+        max = 0
+        for (var i = 0; i < vals.length; i++) max = Math.max(max, Number(vals[i]) || 0)
+      }
+      if (max <= 0) max = 1
+      var n = vals.length
+      var stepX = n > 1 ? w / (n - 1) : w
+
+      // baseline
+      ctx.beginPath()
+      ctx.moveTo(0, h - 0.5)
+      ctx.lineTo(w, h - 0.5)
+      ctx.strokeStyle = Qt.alpha(lineColor, 0.25)
+      ctx.lineWidth = 1
+      ctx.stroke()
+
+      // line
+      ctx.beginPath()
+      for (var j = 0; j < n; j++) {
+        var x = j * stepX
+        var y = h - 1 - Math.min(1, (Number(vals[j]) || 0) / max) * (h - 3)
+        if (j === 0) ctx.moveTo(x, y)
+        else ctx.lineTo(x, y)
+      }
+      ctx.strokeStyle = lineColor
+      ctx.lineWidth = 1.5
+      ctx.stroke()
+
+      // fill under the line
+      ctx.lineTo(w, h)
+      ctx.lineTo(0, h)
+      ctx.closePath()
+      ctx.fillStyle = Qt.alpha(lineColor, 0.13)
+      ctx.fill()
+    }
+  }
+
+  component Chart: Column {
+    property string title: ""
+    property string unit: ""
+    property var values: []
+    property real fixedMax: 0
+
+    width: parent.width
+    spacing: Style.space(3)
+
+    readonly property real peak: {
+      var m = fixedMax
+      for (var i = 0; i < values.length; i++) m = Math.max(m, Number(values[i]) || 0)
+      return m
+    }
+
+    Row {
+      id: titleRow
+      width: parent.width
+      spacing: Style.space(6)
+      SectionTitle { id: chartTitle; label: parent.parent.title }
+      Item {
+        width: Math.max(0, titleRow.width - chartTitle.implicitWidth - peakText.implicitWidth - 2 * titleRow.spacing)
+        height: 1
+      }
+      Text {
+        id: peakText
+        textFormat: Text.PlainText
+        text: parent.parent.peak > 0 ? strings.t("value.max").arg(root.fmt(parent.parent.peak)) + parent.parent.unit : ""
+        color: Qt.alpha(Commons.Color.popups.text, 0.45)
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+      }
+    }
+    Sparkline {
+      width: parent.width
+      height: Style.space(44)
+      values: parent.values
+      fixedMax: parent.fixedMax
+    }
+  }
+
+  PopupCard {
+    id: popup
+    anchorItem: root
+    bar: root.bar
+    owner: root
+    open: root.popupOpen
+    contentWidth: popup.fittedContentWidth(Style.space(360))
+    contentHeight: popup.fittedContentHeight(contentCol.implicitHeight)
+
+    Column {
+      id: contentCol
+      width: parent.width
+      spacing: Style.space(6)
+
+      // header: model, version, state
+      Row {
+        id: headerRow
+        spacing: Style.space(8)
+        Text {
+          textFormat: Text.PlainText
+          text: String(root.engine.model || "Basalt")
+          color: Commons.Color.popups.text
+          font.family: Style.font.family
+          font.pixelSize: Style.font.subtitle
+          font.bold: true
+          anchors.verticalCenter: parent.verticalCenter
+        }
+        Text {
+          visible: String(root.engine.version || "") !== ""
+          textFormat: Text.PlainText
+          text: "v" + String(root.engine.version || "")
+          color: Qt.alpha(Commons.Color.popups.text, 0.55)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          anchors.verticalCenter: parent.verticalCenter
+        }
+        Text {
+          textFormat: Text.PlainText
+          text: root.reachable ? root.serverState : strings.t("value.offline")
+          color: !root.reachable ? Commons.Color.urgent
+            : (root.busy ? Commons.Color.accent : Qt.alpha(Commons.Color.popups.text, 0.65))
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          font.bold: true
+          anchors.verticalCenter: parent.verticalCenter
+        }
+      }
+
+      Item { width: 1; height: Style.space(2) }
+
+      // now
+      SectionTitle { label: strings.t("section.now"); visible: root.reachable }
+      KV {
+        visible: root.busy
+        label: strings.t("label.speed")
+        value: root.fmt(root.liveTokS, 1) + " tok/s"
+      }
+      KV {
+        visible: root.busy && String(root.live.phase || "") !== ""
+        label: strings.t("label.phase")
+        value: String(root.live.phase || "")
+      }
+      KV {
+        visible: root.busy && Number(root.live.generated) > 0
+        label: strings.t("label.generated")
+        value: root.fmt(root.live.generated) + " tok · " + root.fmt(root.live.elapsed_s, 1) + " s"
+      }
+      KV {
+        visible: root.reachable && (root.busy || root.queued > 0)
+        label: strings.t("label.queue")
+        value: root.fmt(root.queued) + " · " + strings.t("label.slots") + " "
+          + root.fmt(root.live.slots ? root.live.slots.active : 0) + "/"
+          + root.fmt(root.live.slots ? root.live.slots.total : 0)
+      }
+
+      Chart {
+        visible: root.reachable && root.speedHistory.length > 0
+        title: strings.t("section.speedHistory")
+        unit: " tok/s"
+        values: root.speedHistory
+      }
+      Chart {
+        visible: root.reachable && root.gpuUtilHistory.length > 0
+        title: strings.t("section.gpuHistory")
+        unit: " %"
+        values: root.gpuUtilHistory
+        fixedMax: 100
+      }
+      // gpu
+      SectionTitle { label: strings.t("section.gpu"); visible: root.reachable && root.gpu !== null }
+      KV {
+        visible: root.reachable && root.gpu !== null
+        label: strings.t("label.load")
+        value: root.gpu !== null ? root.fmt(root.gpu.util) + " %" : ""
+      }
+      KV {
+        visible: root.reachable && root.gpu !== null && Number(root.gpu.mem_total) > 0
+        label: strings.t("label.vram")
+        value: root.gpu !== null && Number(root.gpu.mem_total) > 0
+          ? root.gib(root.gpu.mem_used) + " / " + root.gib(root.gpu.mem_total) + " GiB · "
+            + root.fmt(Number(root.gpu.mem_used) / Number(root.gpu.mem_total) * 100) + " %"
+          : ""
+      }
+      KV {
+        visible: root.reachable && root.gpu !== null && Number(root.gpu.temp) > 0
+        label: strings.t("label.temp")
+        value: root.gpu !== null && Number(root.gpu.temp) > 0 ? root.fmt(root.gpu.temp) + " °C" : ""
+      }
+      KV {
+        visible: root.reachable && root.gpu !== null && Number(root.gpu.power) > 0
+        label: strings.t("label.power")
+        value: root.gpu !== null && Number(root.gpu.power) > 0
+          ? root.fmt(root.gpu.power) + (Number(root.gpu.power_limit) > 0
+            ? " / " + root.fmt(root.gpu.power_limit) + " W" : " W")
+          : ""
+      }
+
+      // experts
+      SectionTitle {
+        label: strings.t("section.experts")
+        visible: root.reachable && Number(root.engine.expert_total) > 0
+      }
+      KV {
+        visible: root.reachable && Number(root.engine.expert_total) > 0
+        label: strings.t("label.cache")
+        value: root.fmt(root.engine.expert_slots) + " / " + root.fmt(root.engine.expert_total)
+          + " (" + root.fmt(Number(root.engine.expert_slots) / Number(root.engine.expert_total) * 100) + " %)"
+      }
+      KV {
+        visible: root.reachable && Number(root.engine.ram_experts_mib) > 0
+        label: strings.t("label.ramExperts")
+        value: root.fmt(Number(root.engine.ram_experts_mib) / 1024, 1) + " GiB"
+      }
+      // last request
+      SectionTitle { label: strings.t("section.last"); visible: root.reachable && root.lastRequest !== null }
+      KV {
+        visible: root.reachable && root.lastRequest !== null
+        label: strings.t("label.output")
+        value: root.lastRequest !== null
+          ? root.fmt(root.lastRequest.output_tokens) + " tok · "
+            + root.fmt(root.lastRequest.decode_tok_s, 1) + " tok/s"
+          : ""
+      }
+      KV {
+        visible: root.reachable && root.lastRequest !== null && root.lastRequest.hit_rate !== null
+        label: strings.t("label.hit")
+        value: root.lastRequest !== null && root.lastRequest.hit_rate !== null
+          ? root.fmt(Number(root.lastRequest.hit_rate) * 100) + " %"
+          : ""
+      }
+      KV {
+        visible: root.reachable && root.lastRequest !== null && Number(root.lastRequest.ttft_s) > 0
+        label: strings.t("label.ttft")
+        value: root.lastRequest !== null && Number(root.lastRequest.ttft_s) > 0
+          ? root.fmt(root.lastRequest.ttft_s, 2) + " s"
+          : ""
+      }
+
+      // totals
+      SectionTitle { label: strings.t("section.totals"); visible: root.reachable }
+      KV {
+        visible: root.reachable
+        label: strings.t("label.requests")
+        value: root.fmt(root.totals.requests)
+      }
+      KV {
+        visible: root.reachable
+        label: strings.t("label.written")
+        value: root.fmt(root.totals.written)
+      }
+      KV {
+        visible: root.reachable
+        label: strings.t("label.uptime")
+        value: root.uptimeText()
+      }
+    }
+  }
+}
