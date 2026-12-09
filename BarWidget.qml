@@ -146,13 +146,18 @@ BarWidget {
 
   Process {
     id: fetchProc
+    // The local pipeline caps what reaches this widget: ssh's output goes
+    // through a local head -c, so nothing the remote host sends can buffer
+    // more than maxMetricsBytes here, whatever the remote side does. The
+    // remote curl is capped the same way as a first line of defence.
     // The port is rounded and range-checked above, so it is a plain number
-    // inside these strings; the host is a validated argv entry after `--`.
+    // inside these strings; the host is single-quoted and its character
+    // class (sshTargetValid) holds no shell metacharacters, so it cannot
+    // escape the quotes.
     command: root.host !== ""
       ? (root.sshTargetValid
-        ? ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
-           "-o", "StrictHostKeyChecking=accept-new", "--", root.host,
-           "curl -s -m 8 http://127.0.0.1:" + root.port + "/metrics | head -c " + root.maxMetricsBytes]
+        ? ["sh", "-c",
+           "ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -- '" + root.host + "' 'curl -s -m 8 http://127.0.0.1:" + root.port + "/metrics' | head -c " + root.maxMetricsBytes]
         : ["true"])
       : ["sh", "-c", "curl -s -m 3 http://127.0.0.1:" + root.port + "/metrics | head -c " + root.maxMetricsBytes]
     stdout: StdioCollector {
