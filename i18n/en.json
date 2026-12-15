@@ -7,7 +7,6 @@
   "value.hours": "%1 h %2 min",
   "section.now": "NOW",
   "section.speedHistory": "DECODE SPEED · last 60 s",
-  "section.gpuHistory": "GPU LOAD · last 60 s",
   "section.gpu": "GPU",
   "section.experts": "EXPERTS",
   "section.last": "LAST REQUEST",

@@ -2,8 +2,8 @@
 
 An Omarchy bar widget for the Basalt LLM server:
 the decode speed in the bar while a request is generating, dimmed while idle,
-and a details card on click with live sparklines — decode speed and GPU load
-over the last 60 seconds — plus the model, GPU load/VRAM/temperature/power,
+and a details card on click with a live chart of decode speed over the last
+60 seconds, plus the model, current GPU load, VRAM, temperature, power,
 the expert cache, the queue, the last request, and lifetime totals.
 
 The widget speaks to Basalt's `/metrics` endpoint, either over plain HTTP on

@@ -183,12 +183,8 @@ BarWidget {
   readonly property var recent: (metrics.requests instanceof Array) ? metrics.requests : []
   readonly property var lastRequest: recent.length > 0 ? recent[0] : null
 
-  // The last 60 seconds, one sample per second, as the dashboard charts them.
+  // Decode speed over the last 60 seconds, one sample per second.
   readonly property var speedHistory: (history.tok_s instanceof Array) ? history.tok_s : []
-  readonly property var gpuUtilHistory: {
-    var g = (history.gpus instanceof Array && history.gpus.length > 0) ? history.gpus[0] : null
-    return (g && g.util instanceof Array) ? g.util : []
-  }
 
   readonly property string serverState: String(live.state || "idle")
   readonly property bool busy: root.reachable && root.serverState !== "idle"
@@ -330,13 +326,13 @@ BarWidget {
 
   component Sparkline: Canvas {
     property var values: []
-    property real fixedMax: 0
+    property real peak: 0
     property color lineColor: Commons.Color.accent
 
     onValuesChanged: requestPaint()
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
-    onFixedMaxChanged: requestPaint()
+    onPeakChanged: requestPaint()
 
     onPaint: {
       var ctx = getContext("2d")
@@ -345,12 +341,7 @@ BarWidget {
       if (!vals || vals.length === 0) return
       var w = width
       var h = height
-      var max = fixedMax
-      if (max <= 0) {
-        max = 0
-        for (var i = 0; i < vals.length; i++) max = Math.max(max, Number(vals[i]) || 0)
-      }
-      if (max <= 0) max = 1
+      var max = peak > 0 ? peak : 1
       var n = vals.length
       var stepX = n > 1 ? w / (n - 1) : w
 
@@ -380,47 +371,6 @@ BarWidget {
       ctx.closePath()
       ctx.fillStyle = Qt.alpha(lineColor, 0.13)
       ctx.fill()
-    }
-  }
-
-  component Chart: Column {
-    property string title: ""
-    property string unit: ""
-    property var values: []
-    property real fixedMax: 0
-
-    width: parent.width
-    spacing: Style.space(3)
-
-    readonly property real peak: {
-      var m = fixedMax
-      for (var i = 0; i < values.length; i++) m = Math.max(m, Number(values[i]) || 0)
-      return m
-    }
-
-    Row {
-      id: titleRow
-      width: parent.width
-      spacing: Style.space(6)
-      SectionTitle { id: chartTitle; label: parent.parent.title }
-      Item {
-        width: Math.max(0, titleRow.width - chartTitle.implicitWidth - peakText.implicitWidth - 2 * titleRow.spacing)
-        height: 1
-      }
-      Text {
-        id: peakText
-        textFormat: Text.PlainText
-        text: parent.parent.peak > 0 ? strings.t("value.max").arg(root.fmt(parent.parent.peak)) + parent.parent.unit : ""
-        color: Qt.alpha(Commons.Color.popups.text, 0.45)
-        font.family: Style.font.family
-        font.pixelSize: Style.font.caption
-      }
-    }
-    Sparkline {
-      width: parent.width
-      height: Style.space(44)
-      values: parent.values
-      fixedMax: parent.fixedMax
     }
   }
 
@@ -525,19 +475,46 @@ BarWidget {
           + root.fmt(root.live.slots ? root.live.slots.total : 0)
       }
 
-      Chart {
+      Column {
+        id: speedChart
         visible: root.reachable && root.speedHistory.length > 0
-        title: strings.t("section.speedHistory")
-        unit: " tok/s"
-        values: root.speedHistory
+        width: parent.width
+        spacing: Style.space(3)
+
+        readonly property real peak: {
+          var m = 0
+          for (var i = 0; i < root.speedHistory.length; ++i)
+            m = Math.max(m, Number(root.speedHistory[i]) || 0)
+          return m
+        }
+
+        Row {
+          id: titleRow
+          width: parent.width
+          spacing: Style.space(6)
+          SectionTitle { id: chartTitle; label: strings.t("section.speedHistory") }
+          Item {
+            width: Math.max(0, titleRow.width - chartTitle.implicitWidth - peakText.implicitWidth - 2 * titleRow.spacing)
+            height: 1
+          }
+          Text {
+            id: peakText
+            text: speedChart.peak > 0 ? strings.t("value.max").arg(root.fmt(speedChart.peak)) + " tok/s" : ""
+            textFormat: Text.PlainText
+            color: Qt.alpha(Commons.Color.popups.text, 0.45)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+          }
+        }
+
+        Sparkline {
+          width: parent.width
+          height: Style.space(44)
+          values: root.speedHistory
+          peak: speedChart.peak
+        }
       }
-      Chart {
-        visible: root.reachable && root.gpuUtilHistory.length > 0
-        title: strings.t("section.gpuHistory")
-        unit: " %"
-        values: root.gpuUtilHistory
-        fixedMax: 100
-      }
+
       // gpu
       SectionTitle { label: strings.t("section.gpu"); visible: root.reachable && root.gpu !== null }
       KV {

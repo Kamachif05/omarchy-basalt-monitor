@@ -7,7 +7,6 @@
   "value.hours": "%1 ч %2 мин",
   "section.now": "СЕЙЧАС",
   "section.speedHistory": "СКОРОСТЬ ДЕКОДА · 60 с",
-  "section.gpuHistory": "ЗАГРУЗКА GPU · 60 с",
   "section.gpu": "GPU",
   "section.experts": "ЭКСПЕРТЫ",
   "section.last": "ПОСЛЕДНИЙ ЗАПРОС",
