@@ -26,8 +26,9 @@ omarchy plugin add https://github.com/Kamachif05/omarchy-basalt-monitor.git --en
   current decode speed in the urgent colour while a request is generating.
   When the server is unreachable the glyph stays dimmed.
 
-The card and the bar labels follow the system language (English and Russian
-are shipped; other languages fall back to English).
+The widget uses English by default, regardless of the desktop language.
+Choose `ru` for Russian or `system` to follow Omarchy as in earlier versions.
+Unsupported languages fall back to English.
 
 ## Configure
 
@@ -41,6 +42,7 @@ bar's widget entry:
 omarchy bar set io.github.kamachif05.basalt host user@server   # SSH target (empty = this machine)
 omarchy bar set io.github.kamachif05.basalt port 8080          # Basalt port
 omarchy bar set io.github.kamachif05.basalt refreshSec 1       # poll interval, 1-60 s
+omarchy bar set io.github.kamachif05.basalt language en        # en, ru, or system
 omarchy bar set io.github.kamachif05.basalt icon 󰒋            # bar glyph (any Nerd Font glyph)
 ```
 

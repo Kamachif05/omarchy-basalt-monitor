@@ -13,7 +13,29 @@ BarWidget {
   id: root
   moduleName: "io.github.kamachif05.basalt"
 
-  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+  Commons.Translations { id: catalog; directory: Qt.resolvedUrl("i18n") }
+
+  // Omarchy's catalog follows the shell. Load Russian separately only for an override.
+  Commons.WatchedFile {
+    id: russianFile
+    path: strings.language === "ru" && catalog.baseLanguage !== "ru" ? catalog.catalogPath("ru") : ""
+  }
+
+  QtObject {
+    id: strings
+    readonly property string language: root.setting("language", "en")
+    readonly property var russian: russianFile.text ? catalog.parseCatalog(russianFile.text) : null
+
+    function t(key) {
+      if (language === "system" || (language === "ru" && catalog.baseLanguage === "ru")) return catalog.t(key)
+      if (language === "ru" && russian) {
+        var value = russian[key]
+        if (typeof value === "string" && value !== "") return value
+      }
+      var english = catalog.englishStrings[key]
+      return typeof english === "string" && english !== "" ? english : key
+    }
+  }
 
   // ------------------------------------------------------------- settings
 

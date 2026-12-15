@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "id": "io.github.kamachif05.basalt",
   "name": "Basalt Monitor",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "author": "kamachif05",
   "license": "MIT",
   "description": "Basalt LLM server monitor in the bar: decode speed, GPU and VRAM, queue, and request totals. Reads /metrics over HTTP locally or over SSH on a remote machine.",
@@ -23,6 +23,7 @@
       "host": "",
       "port": 8080,
       "refreshSec": 1,
+      "language": "en",
       "icon": "\udb82\uddd1"
     },
     "schema": [
@@ -52,6 +53,14 @@
         "step": 1,
         "defaultValue": 1,
         "description": "How often the metrics are polled (1-60 seconds; the server keeps a one-second history either way). Over SSH a larger value keeps the round-trips light."
+      },
+      {
+        "key": "language",
+        "type": "enum",
+        "label": "Language",
+        "options": ["en", "ru", "system"],
+        "defaultValue": "en",
+        "description": "Widget labels: English (en), Russian (ru), or follow Omarchy (system)."
       },
       {
         "key": "icon",
