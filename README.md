@@ -1,14 +1,8 @@
 # Basalt Monitor
 
-An Omarchy bar widget for the Basalt LLM server:
-the decode speed in the bar while a request is generating, dimmed while idle,
-and a details card on click with a live chart of decode speed over the last
-60 seconds, plus the model, current GPU load, VRAM, temperature, power,
-the expert cache, the queue, the last request, and lifetime totals.
-
-The widget speaks to Basalt's `/metrics` endpoint, either over plain HTTP on
-this machine or through SSH on a remote one, so the server can live anywhere
-you can reach passwordlessly.
+Monitor Basalt and switch models from the Omarchy bar, locally or over SSH.
+Click the widget to see the last minute of decode speed, GPU load, VRAM,
+temperature, power, expert cache, queue and request totals.
 
 ![preview](preview.png)
 
@@ -29,6 +23,21 @@ omarchy plugin add https://github.com/Kamachif05/omarchy-basalt-monitor.git --en
 The widget uses English by default, regardless of the desktop language.
 Choose `ru` for Russian or `system` to follow Omarchy as in earlier versions.
 Unsupported languages fall back to English.
+
+## Switch models
+
+When Basalt lists multiple models, the card marks the loaded model with a
+check. Select another model, review its name and choose **Switch**. Choose
+**Cancel** or close the card to keep the current model.
+
+**Switching affects everyone using the server.** The widget disables switching
+while it sees active or queued requests. It does not change how Basalt handles
+requests from other clients.
+
+The card reads `/v1/models` when opened and refreshes the list every five
+seconds while visible. Register new models in Basalt, not in the widget.
+Only **Switch** sends `POST /v1/load`. Both endpoints must be available on
+the configured port. Monitoring uses `/metrics` independently.
 
 ## Configure
 
@@ -70,11 +79,10 @@ the round-trips light.
 
 ## Dependencies
 
-- `curl` — fetches the metrics over plain HTTP.
+- `curl` on the Basalt host (7.82 or newer for `--json` when switching models).
 - `ssh` (OpenSSH client) — only when an SSH target is configured.
 
-No other external dependencies; the widget only reads the JSON Basalt
-already serves. It runs no background services and writes nothing to disk.
+The widget runs no separate background service.
 
 ## Remove
 

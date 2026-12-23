@@ -1,4 +1,10 @@
 {
+  "model.confirm": "Выгрузить текущую модель и загрузить %1 для всех клиентов?",
+  "model.cancel": "Отмена",
+  "model.switch": "Переключить",
+  "model.loading": "Загрузка… ",
+  "model.failed": "Загрузка не подтверждена. Проверяю статус…",
+  "model.unavailable": "Список моделей недоступен",
   "tooltip.offline": "Basalt недоступен — нажмите для подробностей",
   "tooltip.busy": "Basalt · %1 — %2 ток/с",
   "tooltip.idle": "Basalt · %1 — простой",

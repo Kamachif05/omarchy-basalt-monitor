@@ -72,6 +72,91 @@ BarWidget {
   property bool popupOpen: false
   property bool refreshPending: false
   property real lastOkAt: 0
+  property var modelList: []
+  property string pendingModel: ""
+  property string modelError: ""
+  readonly property string endpoint: host + "/" + port
+
+  property string candidate: ""
+  readonly property bool canSwitch: popupOpen && !settingsOpen && reachable && !busy && queued === 0
+    && !pendingModel && !modelList.some(m => m.status.value === "loading")
+  onCanSwitchChanged: if (!canSwitch) candidate = ""
+  onPopupOpenChanged: {
+    candidate = ""
+    if (popupOpen) fetchModels()
+  }
+  function selectModel(name) {
+    if (!canSwitch || candidate || !modelList.some(m => m.id === name && m.status.value === "unloaded")) return
+    candidate = name
+    cancelSwitch.forceActiveFocus()
+  }
+  function confirmSwitch() {
+    if (!candidate || !canSwitch || modelProc.running) return
+    var name = candidate
+    candidate = ""
+    modelRequest(name)
+  }
+  onEndpointChanged: {
+    candidate = ""
+    modelList = []
+    if (popupOpen) Qt.callLater(fetchModels)
+  }
+
+  function fetchModels() {
+    if (!modelProc.running && !pendingModel) modelRequest("")
+  }
+
+  function modelRequest(name) {
+    if (modelProc.running || (root.host && !root.sshTargetValid)) return
+    if (name && (!reachable || busy || queued || !modelList.some(m => m.id === name && m.status.value === "unloaded"))) return
+    modelError = ""
+    pendingModel = name
+    modelProc.target = endpoint
+    var args = ["curl", "-fsS", "--max-time", name ? "90" : "8", "--max-filesize", "1048576"]
+    if (name) args.push("--json", JSON.stringify({model: name}))
+    args.push("http://127.0.0.1:" + port + (name ? "/v1/load" : "/v1/models"))
+    // SSH runs one remote shell command. Quote every argument, including JSON.
+    modelProc.command = host ? ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "--", host,
+      args.map(a => "'" + a.replace(/'/g, "'\\''") + "'").join(" ")] : args
+    modelProc.running = true
+  }
+
+  Process {
+    id: modelProc
+    property string target
+    stdout: StdioCollector { id: modelReply; waitForEnd: true }
+    onExited: function(code) {
+      var requested = root.pendingModel
+      root.pendingModel = ""
+      if (target !== root.endpoint) {
+        if (root.popupOpen) Qt.callLater(root.fetchModels)
+        return
+      }
+      try {
+        var reply = JSON.parse(modelReply.text)
+        if (code !== 0) throw Error()
+        if (requested) {
+          if (!reply.loaded || reply.model !== requested) throw Error()
+          root.refresh()
+          Qt.callLater(root.fetchModels)
+        } else {
+          root.modelList = reply.data.filter(m => m && typeof m.id === "string" && m.status && m.status.value)
+          if (root.candidate && !root.modelList.some(m => m.id === root.candidate && m.status.value === "unloaded")) root.candidate = ""
+        }
+      } catch (e) {
+        root.candidate = ""
+        root.modelList = []
+        root.modelError = strings.t(requested ? "model.failed" : "model.unavailable")
+      }
+    }
+  }
+
+  Timer {
+    interval: 5000
+    running: root.popupOpen && !root.settingsOpen && !root.pendingModel
+    repeat: true
+    onTriggered: root.fetchModels()
+  }
 
   function close() { popupOpen = false }
   function openPopup() { popupOpen = true }
@@ -398,6 +483,9 @@ BarWidget {
         spacing: Style.space(8)
         Text {
           id: modelText
+          width: Math.min(implicitWidth, Math.max(0, headerRow.width - stateText.implicitWidth
+            - (versionText.visible ? versionText.implicitWidth : 0) - 3 * headerRow.spacing - Style.space(20)))
+          elide: Text.ElideMiddle
           textFormat: Text.PlainText
           text: String(root.engine.model || "Basalt")
           color: Commons.Color.popups.text
@@ -449,6 +537,89 @@ BarWidget {
       }
 
       Item { width: 1; height: Style.space(2) }
+
+      Column {
+        width: parent.width
+        visible: !root.settingsOpen && (root.modelList.length > 1 || modelNotice.visible)
+        spacing: Style.space(3)
+        Repeater {
+          model: root.modelList
+          delegate: Rectangle {
+            id: choice
+            required property var modelData
+            readonly property bool selected: modelData.status.value === "loaded"
+            readonly property bool loading: root.pendingModel === modelData.id || modelData.status.value === "loading"
+            width: parent.width
+            height: Style.space(30)
+            enabled: root.canSwitch && !root.candidate && modelData.status.value === "unloaded"
+            activeFocusOnTab: enabled
+            Accessible.role: Accessible.Button
+            Accessible.name: modelData.id + " " + modelData.status.value
+            Accessible.onPressAction: if (enabled) root.selectModel(modelData.id)
+            Keys.onReturnPressed: root.selectModel(modelData.id)
+            Keys.onSpacePressed: root.selectModel(modelData.id)
+            color: Qt.alpha(Commons.Color.accent, tap.pressed ? 0.32 : selected ? 0.2 : tap.containsMouse ? 0.15 : 0.05)
+            border.color: activeFocus || selected ? Commons.Color.accent : "transparent"
+            Text {
+              anchors.centerIn: parent
+              width: parent.width - Style.space(16)
+              textFormat: Text.PlainText
+              elide: Text.ElideMiddle
+              text: (choice.loading ? strings.t("model.loading") : choice.selected ? "✓ " : "") + choice.modelData.id
+              color: choice.selected ? Commons.Color.accent : Commons.Color.popups.text
+              opacity: choice.enabled || choice.selected || choice.loading ? 1 : 0.55
+              font.family: Style.font.family
+              font.pixelSize: Style.font.body
+            }
+            MouseArea {
+              id: tap
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.selectModel(choice.modelData.id)
+            }
+          }
+        }
+        Column {
+          visible: root.candidate !== ""
+          width: parent.width
+          spacing: Style.space(6)
+          Keys.onEscapePressed: root.candidate = ""
+          Text {
+            width: parent.width
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            font.family: Style.font.family
+            font.pixelSize: Style.font.body
+            color: Commons.Color.popups.text
+            text: strings.t("model.confirm").arg(root.candidate)
+          }
+          Row {
+            spacing: Style.space(8)
+            Button {
+              id: cancelSwitch
+              text: strings.t("model.cancel")
+              onClicked: root.candidate = ""
+            }
+            Button {
+              text: strings.t("model.switch")
+              enabled: root.canSwitch && !modelProc.running
+              onClicked: root.confirmSwitch()
+            }
+          }
+        }
+        Text {
+          id: modelNotice
+          visible: text !== ""
+          text: root.modelError
+          textFormat: Text.PlainText
+          color: Commons.Color.urgent
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          width: parent.width
+          wrapMode: Text.Wrap
+        }
+      }
 
       // now
       SectionTitle { label: strings.t("section.now"); visible: root.reachable }

@@ -3,10 +3,10 @@
   "schemaVersion": 1,
   "id": "io.github.kamachif05.basalt",
   "name": "Basalt Monitor",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "author": "kamachif05",
   "license": "MIT",
-  "description": "Basalt LLM server monitor in the bar: decode speed, GPU and VRAM, queue, and request totals. Reads /metrics over HTTP locally or over SSH on a remote machine.",
+  "description": "Monitor Basalt and switch models from the Omarchy bar, locally or over SSH. Track decode speed, GPU, VRAM and queued requests. Confirm each switch before loading a model.",
   "kinds": [
     "bar-widget"
   ],
@@ -15,7 +15,7 @@
   },
   "barWidget": {
     "displayName": "Basalt Monitor",
-    "description": "Live Basalt status in the bar: the decode speed while a request runs, dimmed while idle. Left click opens a card with the model, GPU and VRAM, the expert cache, the queue, the last request, and lifetime totals. The server can live on this machine (plain HTTP to 127.0.0.1) or on a remote one reachable over SSH.",
+    "description": "Click to see live decode speed, GPU and VRAM usage, expert cache, queue and request totals. Select a model and confirm to load it locally or over SSH. Switching is disabled while the server reports active or queued requests.",
     "category": "System",
     "allowMultiple": false,
     "defaultSection": "right",
