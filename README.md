@@ -36,6 +36,9 @@ requests from other clients.
 
 The card reads `/v1/models` when opened and refreshes the list every five
 seconds while visible. Register new models in Basalt, not in the widget.
+Scroll the list or use the arrow keys to reach models beyond the first four.
+The picker shows up to 256 distinct models and skips blank IDs, IDs longer
+than 128 characters and IDs containing control characters.
 Only **Switch** sends `POST /v1/load`. Both endpoints must be available on
 the configured port. Monitoring uses `/metrics` independently.
 

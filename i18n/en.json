@@ -1,6 +1,7 @@
 {
   "model.confirm": "Unload the current model and load %1 for all clients?",
   "model.cancel": "Cancel",
+  "model.limit": "Showing the first 256 valid models.",
   "model.switch": "Switch",
   "model.loading": "Loading… ",
   "model.failed": "Load not confirmed. Checking status…",

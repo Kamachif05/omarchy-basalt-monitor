@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
@@ -102,6 +103,30 @@ BarWidget {
     if (popupOpen) Qt.callLater(fetchModels)
   }
 
+  function updateCatalog(data) {
+    if (!Array.isArray(data)) throw Error("Invalid model catalog")
+    const rows = []
+    const seen = new Set()
+    const states = ["loaded", "unloaded", "loading", "starting", "failed"]
+    for (const entry of data) {
+      const id = entry?.id
+      const value = entry?.status?.value
+      if (typeof id !== "string" || id.length > 128 || !id.trim()
+          || /[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/.test(id)
+          || !states.includes(value) || seen.has(id)) continue
+      if (rows.length === 256) {
+        modelError = strings.t("model.limit")
+        break
+      }
+      seen.add(id)
+      rows.push({id, status: {value}})
+    }
+    // Avoid resetting scroll position and keyboard selection on each poll.
+    if (rows.length !== modelList.length || rows.some((row, i) =>
+        row.id !== modelList[i].id || row.status.value !== modelList[i].status.value))
+      modelList = rows
+  }
+
   function fetchModels() {
     if (!modelProc.running && !pendingModel) modelRequest("")
   }
@@ -140,7 +165,7 @@ BarWidget {
           root.refresh()
           Qt.callLater(root.fetchModels)
         } else {
-          root.modelList = reply.data.filter(m => m && typeof m.id === "string" && m.status && m.status.value)
+          root.updateCatalog(reply.data)
           if (root.candidate && !root.modelList.some(m => m.id === root.candidate && m.status.value === "unloaded")) root.candidate = ""
         }
       } catch (e) {
@@ -542,20 +567,30 @@ BarWidget {
         width: parent.width
         visible: !root.settingsOpen && (root.modelList.length > 1 || modelNotice.visible)
         spacing: Style.space(3)
-        Repeater {
+        ListView {
+          id: picker
+          width: parent.width
+          readonly property int rowHeight: Style.space(30)
+          spacing: Style.space(3)
+          height: Math.max(0, Math.min(count, 4) * (rowHeight + spacing) - spacing)
+          clip: true
+          cacheBuffer: 0
+          activeFocusOnTab: true
+          keyNavigationEnabled: true
+          boundsBehavior: Flickable.StopAtBounds
+          Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
           model: root.modelList
           delegate: Rectangle {
             id: choice
             required property var modelData
             readonly property bool selected: modelData.status.value === "loaded"
             readonly property bool loading: root.pendingModel === modelData.id || modelData.status.value === "loading"
-            width: parent.width
-            height: Style.space(30)
-            enabled: root.canSwitch && !root.candidate && modelData.status.value === "unloaded"
-            activeFocusOnTab: enabled
-            Accessible.role: Accessible.Button
+            width: picker.width - (picker.count > 4 ? Style.space(16) : 0)
+            height: picker.rowHeight
+            readonly property bool available: root.canSwitch && !root.candidate && modelData.status.value === "unloaded"
+            Accessible.role: available ? Accessible.Button : Accessible.StaticText
             Accessible.name: modelData.id + " " + modelData.status.value
-            Accessible.onPressAction: if (enabled) root.selectModel(modelData.id)
+            Accessible.onPressAction: if (available) root.selectModel(modelData.id)
             Keys.onReturnPressed: root.selectModel(modelData.id)
             Keys.onSpacePressed: root.selectModel(modelData.id)
             color: Qt.alpha(Commons.Color.accent, tap.pressed ? 0.32 : selected ? 0.2 : tap.containsMouse ? 0.15 : 0.05)
@@ -567,12 +602,13 @@ BarWidget {
               elide: Text.ElideMiddle
               text: (choice.loading ? strings.t("model.loading") : choice.selected ? "✓ " : "") + choice.modelData.id
               color: choice.selected ? Commons.Color.accent : Commons.Color.popups.text
-              opacity: choice.enabled || choice.selected || choice.loading ? 1 : 0.55
+              opacity: choice.available || choice.selected || choice.loading ? 1 : 0.55
               font.family: Style.font.family
               font.pixelSize: Style.font.body
             }
             MouseArea {
               id: tap
+              enabled: choice.available
               anchors.fill: parent
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
